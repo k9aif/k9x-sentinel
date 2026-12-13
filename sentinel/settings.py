@@ -93,6 +93,38 @@ def inference_config() -> Dict[str, Any]:
     }
 
 
+_MAINTENANCE_DEFAULT = ("Sentinel is paused for maintenance. Findings and reports remain available; "
+                        "new runs and review decisions resume when maintenance ends.")
+_PAUSED_DEFAULT = ("Sentinel is temporarily paused. Findings and reports remain available; "
+                   "new runs and review decisions resume shortly.")
+
+
+def pause_file() -> Path:
+    """The pause flag: `ubuntu/build-run.sh pause` creates it in the runtime volume, `resume` deletes it.
+    Checked on every call, so pausing and resuming need no restart."""
+    return _under_root(os.environ.get("SENTINEL_PAUSE_FILE", "./runtime/PAUSED"))
+
+
+def maintenance() -> Dict[str, Any]:
+    """Two ways to stop everything that calls a model (scheduled runs, Run now, and acting on HIL decisions,
+    whose governance calls Granite Guardian) while every page stays up with a banner:
+    - the pause file (`build-run.sh pause [message]`), checked on each call: "Temporarily paused", its text as the
+      message if it has any;
+    - `SENTINEL_MAINTENANCE=on` (.env, set when the container starts): "Maintenance",
+      `SENTINEL_MAINTENANCE_MESSAGE` overrides the text.
+    Decisions are not lost: the reply listener stops, and Kafka keeps each reply until it is handled."""
+    f = pause_file()
+    if f.exists():
+        try:
+            text = f.read_text(encoding="utf-8").strip()
+        except OSError:
+            text = ""
+        return {"on": True, "label": "Temporarily paused", "message": text or _PAUSED_DEFAULT}
+    on = os.environ.get("SENTINEL_MAINTENANCE", "").strip().lower() in ("1", "on", "true", "yes")
+    return {"on": on, "label": "Maintenance",
+            "message": os.environ.get("SENTINEL_MAINTENANCE_MESSAGE", "").strip() or _MAINTENANCE_DEFAULT}
+
+
 def kafka_broker() -> str:
     return os.environ.get("KAFKA_BROKER", "").strip()
 

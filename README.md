@@ -94,10 +94,18 @@ Until k9x-hil takes the actor from the authenticated user and checks membership,
 cp .env.example .env              # set OLLAMA_BASE_URL, KAFKA_BROKER, SENTINEL_PASSWORD, ...
 python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt
 ./run.sh                          # pre-flight, then http://localhost:8114 (sign in with SENTINEL_USER / SENTINEL_PASSWORD)
-pytest -q                         # 76 tests, no network or models needed
+pytest -q                         # 98 tests, no network or models needed
 ```
 
 On the Podman host (PowerAI): `ubuntu/build-run.sh all`, then `ubuntu/build-run.sh logs` for the pre-flight and `ubuntu/build-run.sh run` to trigger a run without waiting for 06:00. Port 8114.
+
+**Pausing** (for example while the GPU is measured for an evaluation): `ubuntu/build-run.sh pause [message]` stops,
+at once and without a restart, everything that calls a model: the scheduled run, Run now, and acting on HIL
+decisions (acting on one runs governance, which calls Granite Guardian). Every page shows a "Temporarily paused"
+banner with the message. Decisions are not lost: the reply listener stops, and the bus commits a reply only after
+it is handled, so a reply that arrives meanwhile waits in Kafka. `ubuntu/build-run.sh resume` ends it. For longer
+maintenance, `SENTINEL_MAINTENANCE=on` in `.env` (applied at the next start) does the same with a "Maintenance"
+banner; `SENTINEL_MAINTENANCE_MESSAGE` sets its text. The same switches as K9X Newswatch.
 
 ### Command line
 

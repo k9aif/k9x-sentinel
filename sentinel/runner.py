@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 from sentinel import activity, jira_tickets, store
 from sentinel.orchestrators.sentinel_orchestrators import assess_queue
 from sentinel.router.sentinel_router import get_router
-from sentinel.settings import run_at
+from sentinel.settings import maintenance, run_at
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +27,10 @@ STATE: Dict[str, Any] = {"running": False, "phase": "", "item": None, "next_run"
 
 
 def run_once(sources: Optional[List[str]] = None) -> Dict[str, Any]:
+    if maintenance()["on"]:            # paused: nothing that calls a model runs (settings.maintenance)
+        log.info("[Sentinel] maintenance mode: run skipped")
+        activity.emit("run", "Run skipped: Sentinel is paused", "warn")
+        return {"status": "maintenance"}
     if not _RUN_LOCK.acquire(blocking=False):
         return {"status": "busy"}
     run_id = store.start_run()
@@ -156,7 +160,7 @@ def start_scheduler() -> threading.Event:
 
 
 def run_in_background(sources: Optional[List[str]] = None) -> bool:
-    if STATE["running"]:
+    if STATE["running"] or maintenance()["on"]:
         return False
     threading.Thread(target=run_once, args=(sources,), name="sentinel-run", daemon=True).start()
     time.sleep(0.05)

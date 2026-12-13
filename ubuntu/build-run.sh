@@ -9,6 +9,10 @@
 #   stop    — stop the container
 #   logs    — tail logs (pre-flight results appear here first)
 #   run     — trigger a run now (needs SENTINEL_USER/SENTINEL_PASSWORD in .env)
+#   pause   [message] — stop everything that calls a model, at once, no restart: no scheduled
+#             run, no Run now, no HIL decisions acted on (they wait in Kafka); every page shows
+#             a "Temporarily paused" banner (with the message, if given). Survives restarts.
+#   resume  — remove the pause; waiting decisions are handled, the next scheduled run goes ahead
 #   all     — build + start
 
 set -euo pipefail
@@ -80,12 +84,25 @@ case "$cmd" in
       "http://localhost:${PORT}/api/run" && echo
     ;;
 
+  pause)
+    shift
+    sudo mkdir -p "$RUNTIME_HOST_DIR"
+    printf '%s\n' "$*" | sudo tee "$RUNTIME_HOST_DIR/PAUSED" >/dev/null
+    sudo chown 1001:0 "$RUNTIME_HOST_DIR/PAUSED"
+    echo "Paused: no runs and no HIL decisions acted on until '$0 resume'. Banner: Temporarily paused${*:+ ($*)}"
+    ;;
+
+  resume)
+    sudo rm -f "$RUNTIME_HOST_DIR/PAUSED"
+    echo "Resumed: waiting HIL decisions are handled; the next scheduled run goes ahead (SENTINEL_MAINTENANCE in .env, if on, still applies)."
+    ;;
+
   all)
     "$0" build
     "$0" start
     ;;
 
   *)
-    sed -n '2,12p' "$0"
+    sed -n '2,16p' "$0"
     ;;
 esac

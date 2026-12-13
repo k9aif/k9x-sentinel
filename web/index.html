@@ -125,9 +125,12 @@
   pre { white-space:pre-wrap; word-break:break-word; background:var(--bg); padding:10px; border-radius:6px; max-height:360px; overflow:auto; }
   .note { color:var(--mute); font-size:12px; }
   @media (max-width: 640px) { #detail dl { grid-template-columns:1fr; } header, main { padding-left:16px; padding-right:16px; } }
+  .maint { background:#fff4d6; color:#5a4300; border-bottom:1px solid #e9cf7a; padding:9px 20px; text-align:center; font:14px/1.4 system-ui, -apple-system, sans-serif; }
+  @media (prefers-color-scheme: dark) { .maint { background:#3a3112; color:#f3e2a6; border-color:#5c4d1c; } }
 </style>
 </head>
 <body>
+<div id="maint" class="maint" role="status" hidden></div>
 <header>
  <div class="hrow">
   <img src="/logo.svg" alt="" width="30" height="34">
@@ -249,17 +252,22 @@ async function loadStatus() {
          `k9-aif ${esc(s.catalog.framework_version)} · ${esc(s.catalog.capabilities)} controls · ${esc(s.catalog.known_gaps)} known gaps<div class="note">${esc(s.catalog.origin)}</div>`) +
     card("Pipeline", `${esc(s.settings.model)} · HIL ${s.settings.hil ? esc(s.settings.hil_detail) : "off"} · GitHub ${esc(s.settings.github_mode)}`) +
     card("Database", `${esc(s.database.dialect === "postgresql" ? "PostgreSQL" : "SQLite (local file)")}${s.database.schema ? " · " + esc(s.database.schema) : ""}<div class="note">${esc(s.database.where)}</div>`);
+  if (window.showMaint) showMaint(s.maintenance);
   document.getElementById("runstate").textContent = s.state.running ? `running: ${s.state.phase}${s.state.item ? " · item " + s.state.item : ""}` : "";
   const rb = document.getElementById("runbtn");
   if (rb) {
     const stopping = s.state.running && rb.dataset.stopping === "1";
     rb.textContent = !s.state.running ? "Run now" : stopping ? "Stopping…" : "STOP";
     rb.classList.toggle("danger", s.state.running);
-    rb.disabled = stopping;
+    rb.disabled = stopping || (!s.state.running && !!(s.maintenance && s.maintenance.on));
+    rb.title = !s.state.running && s.maintenance && s.maintenance.on ? "Paused: runs resume when maintenance ends" : "";
     if (!s.state.running) rb.dataset.stopping = "";
   }
   const nr = s.schedule.next_run ? new Date(s.schedule.next_run) : null;
-  document.getElementById("schedtop").innerHTML = s.schedule.enabled
+  const paused = !!(s.maintenance && s.maintenance.on);
+  document.getElementById("schedtop").innerHTML = s.schedule.enabled && paused
+    ? `Scheduled daily at <b>${esc(s.schedule.time)}</b> ${esc(s.schedule.timezone)} · <span class="partial">skipped while paused</span>`
+    : s.schedule.enabled
     ? `Scheduled daily at <b>${esc(s.schedule.time)}</b> ${esc(s.schedule.timezone)}${nr ? ` · next <b>${nr.toLocaleDateString([], {weekday: "short", month: "short", day: "numeric"})}, ${esc(s.schedule.time)}</b>` : ""}`
     : `<span class="partial">Schedule paused</span>`;
   document.getElementById("models").textContent =
@@ -552,6 +560,17 @@ async function initRole() {
 }
 drawTabs(); initRole(); loadStatus(); loadItems(); route(); initLive();
 setInterval(() => { loadStatus(); loadItems(); }, 15000);
+</script>
+<script>
+// Paused or in maintenance (settings.maintenance): the same banner on every page, from the public health answer.
+function showMaint(m) {
+  const el = document.getElementById("maint");
+  if (!el) return;
+  el.hidden = !(m && m.on);
+  if (m && m.on) { el.textContent = ""; const b = document.createElement("strong"); b.textContent = (m.label || "Maintenance") + ". ";
+                   el.append(b, document.createTextNode(m.message || "")); }
+}
+fetch("/api/health").then(r => r.json()).then(h => showMaint(h.maintenance)).catch(() => {});
 </script>
 </body>
 </html>

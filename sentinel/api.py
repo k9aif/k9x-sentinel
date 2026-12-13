@@ -26,7 +26,7 @@ from pydantic import BaseModel
 from sentinel import activity, auth, catalog, report, runner, store
 from sentinel.router.sentinel_router import get_router
 from sentinel.settings import (REPO_URL, analysis_model, credentials, demo_credentials, github, hil_detail,
-                               hil_overdue_days, kafka_broker, run_at)
+                               hil_overdue_days, kafka_broker, maintenance, run_at)
 
 log = logging.getLogger(__name__)
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -100,15 +100,36 @@ def redact_item(item: dict) -> dict:
     return out
 
 
+PAUSE_POLL_S = 5
+
+
 async def _listen_for_replies() -> None:
+    """The HIL reply listener, stopped while Sentinel is paused (settings.maintenance): acting on a decision runs
+    governance, which calls Granite Guardian. The bus commits a reply only after it is handled, so a reply that
+    arrives during a pause waits in Kafka and is handled when the listener starts again."""
     router = get_router()
     delay = 5
     while True:
-        try:
-            await router.listen_for_hil_replies()
+        if maintenance()["on"]:
+            await asyncio.sleep(PAUSE_POLL_S)
+            continue
+        listener = asyncio.create_task(router.listen_for_hil_replies())
+        while not listener.done() and not maintenance()["on"]:
+            await asyncio.wait({listener}, timeout=PAUSE_POLL_S)
+        if not listener.done():
+            listener.cancel()
+            log.info("[Sentinel] paused: HIL reply listener stopped; replies wait in Kafka")
+            try:
+                await listener
+            except (asyncio.CancelledError, Exception):
+                pass
             delay = 5
-        except Exception as exc:
+            continue
+        exc = listener.exception()
+        if exc is not None:
             log.warning("[Sentinel] HIL reply listener stopped (%s); retrying in %ss", exc, delay)
+        else:
+            delay = 5
         await asyncio.sleep(delay)
         delay = min(delay * 2, 300)
 
@@ -126,7 +147,7 @@ async def _startup() -> None:
 def health():
     """Public: what is running, and which framework catalog the verdicts are judged against."""
     from sentinel.settings import build_info
-    out = {"status": "ok", **build_info()}
+    out = {"status": "ok", **build_info(), "maintenance": maintenance()}
     try:
         cat = catalog.load()
         out["catalog_framework_version"] = cat.get("framework_version")
@@ -150,7 +171,7 @@ def status(user: str = Depends(login)):
     except Exception as exc:
         cat_info = {"error": str(exc)[:300]}
     gh = github()
-    return {"state": runner.STATE, "schedule": _schedule_view(), "counts": store.counts(), "runs": store.last_runs(10), "catalog": cat_info,
+    return {"state": runner.STATE, "maintenance": maintenance(), "schedule": _schedule_view(), "counts": store.counts(), "runs": store.last_runs(10), "catalog": cat_info,
             "settings": {"provider": "Ollama", "guardian_model": get_router().config["governance"]["guardian"]["model"],
                          "model": analysis_model(), "run_at": run_at(), "hil": bool(kafka_broker()),
                          "hil_detail": hil_detail(), "github_mode": gh["mode"], "github_repo": gh["repo"],
@@ -331,6 +352,9 @@ class RunRequest(BaseModel):
 
 @app.post("/api/run")
 def run(body: RunRequest, request: Request, user: str = Depends(admin)):
+    m = maintenance()
+    if m["on"]:
+        raise HTTPException(503, f"{m['label']}: {m['message']}")
     store.audit("run_requested", actor=user, address=_client(request), sources=body.sources or "all")
     if not runner.run_in_background(body.sources or None):
         raise HTTPException(409, "a run is already in progress")

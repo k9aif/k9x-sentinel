@@ -50,6 +50,10 @@ become a GitHub draft advisory or issue (dry_run by default).
   append-only (DB trigger + hash chain, `verify_chain()`): record new facts with
   `store.audit(...)`, never update or delete an event. The event's `actor` column
   holds who did it; don't duplicate it in `detail`.
+- **Paused means no model call at all** (`settings.maintenance()`: the pause file from `build-run.sh pause`, or
+  `SENTINEL_MAINTENANCE=on`): `run_once` returns `maintenance`, Run now is refused, and the HIL reply listener is
+  stopped (`api._listen_for_replies`), because acting on a decision runs Guardian. Replies wait in Kafka (committed
+  only after handling). Any new path that calls a model checks it too (tests/test_maintenance.py).
 - **A model call is the last resort**: keep the `prefilter:` gate for broad feeds and
   the RetriageSquad path (re-send without re-assessing).
 

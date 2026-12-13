@@ -153,9 +153,12 @@
   }
   @media (max-width: 520px) { .steps { grid-template-columns: 1fr; } .wrap { padding: 0 16px; } }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .eyebrow .dot { animation: none; } }
+  .maint { background:#fff4d6; color:#5a4300; border-bottom:1px solid #e9cf7a; padding:9px 20px; text-align:center; font:14px/1.4 system-ui, -apple-system, sans-serif; }
+  @media (prefers-color-scheme: dark) { .maint { background:#3a3112; color:#f3e2a6; border-color:#5c4d1c; } }
 </style>
 </head>
 <body>
+<div id="maint" class="maint" role="status" hidden></div>
 <canvas id="stars" aria-hidden="true"></canvas>
 
 <header class="top">
@@ -359,6 +362,17 @@ fetch("/api/health").then(r => r.json()).then(h => {
   draw(); addEventListener("resize", draw);
 })();
 
+</script>
+<script>
+// Paused or in maintenance (settings.maintenance): the same banner on every page, from the public health answer.
+function showMaint(m) {
+  const el = document.getElementById("maint");
+  if (!el) return;
+  el.hidden = !(m && m.on);
+  if (m && m.on) { el.textContent = ""; const b = document.createElement("strong"); b.textContent = (m.label || "Maintenance") + ". ";
+                   el.append(b, document.createTextNode(m.message || "")); }
+}
+fetch("/api/health").then(r => r.json()).then(h => showMaint(h.maintenance)).catch(() => {});
 </script>
 </body>
 </html>
