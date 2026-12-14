@@ -46,9 +46,9 @@ case "$cmd" in
 
   start)
     [[ -f "$ENV_FILE" ]] || { echo "Error: $ENV_FILE not found. Copy .env.example to .env and edit it."; exit 1; }
-    sudo mkdir -p "$RUNTIME_HOST_DIR"
-    # The container runs as UID 1001 (not root), so it must be able to write here.
-    sudo chown -R 1001:0 "$RUNTIME_HOST_DIR"
+    [ -d "$RUNTIME_HOST_DIR" ] || sudo mkdir -p "$RUNTIME_HOST_DIR"
+    # The container runs as UID 1001 (not root), so it must be able to write here (chown only if something is not 1001's).
+    [ -z "$(find "$RUNTIME_HOST_DIR" ! -uid 1001 -print -quit 2>/dev/null)" ] || sudo chown -R 1001:0 "$RUNTIME_HOST_DIR"
     echo "Starting $CONTAINER on port $PORT ..."
     sudo podman rm -f "$CONTAINER" 2>/dev/null || true
     sudo podman run -d \
